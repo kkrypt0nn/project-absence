@@ -1,5 +1,5 @@
-use chrono::Utc;
 use der_parser::parse_der;
+use jiff::Timestamp;
 use reqwest::tls::Version;
 use serde::{Deserialize, Serialize};
 use x509_certificate::CapturedX509Certificate;
@@ -26,8 +26,9 @@ pub struct TlsData {
 impl TlsData {
     pub fn from_cert(cert: &CapturedX509Certificate, version: Option<Version>) -> Self {
         let not_before = cert.validity_not_before();
-        let not_after = cert.validity_not_after();
-        let expires_in_seconds = (not_after - Utc::now()).num_seconds();
+        let not_after = Timestamp::from_second(cert.validity_not_after().timestamp())
+            .expect("valid Unix timestamp");
+        let expires_in_seconds = not_after.duration_since(Timestamp::now()).as_secs();
 
         let fingerprint = cert
             .sha256_fingerprint()
@@ -63,7 +64,7 @@ impl TlsData {
             fingerprint,
 
             not_before: not_before.to_rfc3339(),
-            not_after: not_after.to_rfc3339(),
+            not_after: not_after.to_string(),
             expires_in_seconds,
 
             public_key_algorithm,
