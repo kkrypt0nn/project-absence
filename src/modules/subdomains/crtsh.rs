@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{Timestamp, ToSpan};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
@@ -72,7 +72,7 @@ impl Module for Runner {
                             continue;
                         }
 
-                        let now = Utc::now();
+                        let now = Timestamp::now();
                         let mut flags = flags::ZERO;
 
                         // Check if the certificate has expired
@@ -85,8 +85,8 @@ impl Module for Runner {
                         }
 
                         // Check if the certificate has been created within the last 24 hours
-                        let is_recent = item.not_before <= now
-                            && item.not_before >= now - Duration::try_hours(24).unwrap();
+                        let is_recent =
+                            item.not_before <= now && item.not_before >= now - 24.hours();
                         if !is_recent && recent_only {
                             continue;
                         }
@@ -139,32 +139,35 @@ pub struct CrtShItem {
     pub name_value: String,
     pub id: usize,
     #[serde(with = "crt_sh_date_format")]
-    pub not_before: DateTime<Utc>,
+    pub not_before: Timestamp,
     #[serde(with = "crt_sh_date_format")]
-    pub not_after: DateTime<Utc>,
+    pub not_after: Timestamp,
     pub serial_number: String,
 }
 
 mod crt_sh_date_format {
-    use chrono::{DateTime, NaiveDateTime, Utc};
+    use jiff::Timestamp;
     use serde::{self, Deserialize, Deserializer, Serializer};
 
     const FORMAT: &str = "%Y-%m-%dT%H:%M:%S";
 
-    pub fn serialize<S>(date: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>
+    pub fn serialize<S>(date: &Timestamp, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        let s = format!("{}", date.format(FORMAT));
-        serializer.serialize_str(&s)
+        serializer.serialize_str(&date.strftime(FORMAT).to_string())
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Timestamp, D::Error>
     where
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        let dt = NaiveDateTime::parse_from_str(&s, FORMAT).map_err(serde::de::Error::custom)?;
-        Ok(DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc))
+        let dt = s
+            .parse::<jiff::civil::DateTime>()
+            .map_err(serde::de::Error::custom)?;
+        dt.in_tz("UTC")
+            .map(|zoned| zoned.timestamp())
+            .map_err(serde::de::Error::custom)
     }
 }
